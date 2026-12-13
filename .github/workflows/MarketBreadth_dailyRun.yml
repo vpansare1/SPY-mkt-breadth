@@ -32,7 +32,12 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git add sp500_breadth_history.csv sp500_weights_history.csv
           git diff --quiet && git diff --staged --quiet || git commit -m "Update breadth data - $(date +'%Y-%m-%d')"
-          git push
+          # Pull first in case the international workflow pushed in the meantime
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            echo "Push attempt $i failed; retrying"; sleep 15
+          done
+          exit 1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       

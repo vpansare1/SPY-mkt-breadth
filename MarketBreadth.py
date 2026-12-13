@@ -283,14 +283,15 @@ def calculate_cap_weighted_breadth(prices_df, weights_df, min_total_weight=90.0,
     
     return pd.DataFrame(results)
 
-def save_cap_weighted_data(new_data):
-    """Merge new cap-weighted rows into the history file.
+def save_cap_weighted_data(new_data, data_file=None):
+    """Merge new cap-weighted rows into the history file (default DATA_FILE).
 
     Rows are replaced by (date, window), comparing parsed dates so '3/2/2026' and
     '2026-03-02' count as the same day. Windows not in new_data are left untouched.
     """
-    if os.path.exists(DATA_FILE):
-        existing = pd.read_csv(DATA_FILE)
+    data_file = data_file or DATA_FILE
+    if os.path.exists(data_file):
+        existing = pd.read_csv(data_file)
         key = lambda df: list(zip(pd.to_datetime(df['Date'], format='mixed').dt.normalize(), df['Window']))
         new_keys = set(key(new_data))
         existing = existing[[k not in new_keys for k in key(existing)]]
@@ -298,17 +299,18 @@ def save_cap_weighted_data(new_data):
     else:
         combined = new_data
     
-    combined.to_csv(DATA_FILE, index=False)
-    print(f"\nSaved cap-weighted data to {DATA_FILE}")
+    combined.to_csv(data_file, index=False)
+    print(f"\nSaved cap-weighted data to {data_file}")
     return combined
 
 CATCHUP_TRADING_DAYS = 5
 
-def load_weights_for_date(target_date, fallback_df, max_gap_days=5):
+def load_weights_for_date(target_date, fallback_df, max_gap_days=5, weights_file=None):
     """Saved weights from the snapshot nearest target_date (within max_gap_days),
     else fallback_df (today's weights). Returns (weights_df, source description)."""
-    if os.path.exists(WEIGHTS_FILE):
-        hist = pd.read_csv(WEIGHTS_FILE, index_col=0)
+    weights_file = weights_file or WEIGHTS_FILE
+    if os.path.exists(weights_file):
+        hist = pd.read_csv(weights_file, index_col=0)
         dates = pd.to_datetime(hist.columns, format='mixed').normalize()
         gaps = abs((dates - pd.Timestamp(target_date).normalize()).days)
         if len(gaps) and gaps.min() <= max_gap_days:
@@ -317,10 +319,12 @@ def load_weights_for_date(target_date, fallback_df, max_gap_days=5):
             return pd.DataFrame({'symbol': w.index, 'weight': w.values}), f"saved weights from {col}"
     return fallback_df, "current weights (no saved snapshot within 5 days)"
 
-def catch_up_cap_weighted(prices_df, current_weights_df, n_days=CATCHUP_TRADING_DAYS):
+def catch_up_cap_weighted(prices_df, current_weights_df, n_days=CATCHUP_TRADING_DAYS,
+                          data_file=None, weights_file=None):
     """Recalculate any of the last n_days trading days that are missing or have fewer
     than all windows in the history file. Returns the number of days filled."""
-    existing = pd.read_csv(DATA_FILE) if os.path.exists(DATA_FILE) else pd.DataFrame(columns=['Date', 'Window'])
+    data_file = data_file or DATA_FILE
+    existing = pd.read_csv(data_file) if os.path.exists(data_file) else pd.DataFrame(columns=['Date', 'Window'])
     saved = pd.to_datetime(existing['Date'], format='mixed').dt.normalize()
     windows_saved = existing.groupby(saved)['Window'].nunique()
 
@@ -329,55 +333,56 @@ def catch_up_cap_weighted(prices_df, current_weights_df, n_days=CATCHUP_TRADING_
         day = pd.Timestamp(d.date())
         if windows_saved.get(day, 0) >= len(MOMENTUM_WINDOWS):
             continue
-        weights_df, source = load_weights_for_date(day, current_weights_df)
+        weights_df, source = load_weights_for_date(day, current_weights_df, weights_file=weights_file)
         print(f"  Filling {day.strftime('%Y-%m-%d')} using {source}")
         rows = calculate_cap_weighted_breadth(prices_df, weights_df, target_date=d)
         if rows.empty:
             print(f"    Still below the coverage threshold - leaving {day.strftime('%Y-%m-%d')} for a later run")
             continue
-        save_cap_weighted_data(rows)
+        save_cap_weighted_data(rows, data_file)
         filled += 1
     if filled == 0:
         print(f"  Last {n_days} trading days are complete - nothing to fill")
     return filled
 
-def save_weights_history(weights_df, date_str):
-    """Save S&P 500 constituent weights over time"""
+def save_weights_history(weights_df, date_str, weights_file=None, label='S&P 500'):
+    """Save constituent weights over time (default WEIGHTS_FILE)"""
+    weights_file = weights_file or WEIGHTS_FILE
     # Create a DataFrame with symbol as index and date as column
     weights_for_date = weights_df.set_index('symbol')['weight']
     weights_for_date.name = date_str
     
-    if os.path.exists(WEIGHTS_FILE):
+    if os.path.exists(weights_file):
         # Load existing weights history
-        existing = pd.read_csv(WEIGHTS_FILE, index_col=0)
+        existing = pd.read_csv(weights_file, index_col=0)
         
         # Check if this date already exists
         if date_str in existing.columns:
-            print(f"  Updating weights for {date_str} in {WEIGHTS_FILE}")
+            print(f"  Updating weights for {date_str} in {weights_file}")
             existing[date_str] = weights_for_date
             combined = existing
         else:
-            print(f"  Adding new date {date_str} to {WEIGHTS_FILE}")
+            print(f"  Adding new date {date_str} to {weights_file}")
             # Add new column
             combined = existing.copy()
             combined[date_str] = weights_for_date
     else:
         # Create new file
-        print(f"  Creating new weights history file: {WEIGHTS_FILE}")
+        print(f"  Creating new weights history file: {weights_file}")
         combined = pd.DataFrame(weights_for_date)
     
     # Sort columns by date
     combined = combined[sorted(combined.columns, key=lambda c: pd.to_datetime(c, format='mixed'))]
     
     # Save with symbols as rows, dates as columns
-    combined.to_csv(WEIGHTS_FILE)
-    print(f"Saved S&P 500 weights history to {WEIGHTS_FILE}")
+    combined.to_csv(weights_file)
+    print(f"Saved {label} weights history to {weights_file}")
     print(f"  Total symbols tracked: {len(combined)}")
     print(f"  Total dates recorded: {len(combined.columns)}")
     
     return combined
 
-def plot_equal_weighted_breadth(breadth_df):
+def plot_equal_weighted_breadth(breadth_df, label='S&P 500', output_file='sp500_equal_weighted_breadth.html'):
     """Create 4 separate interactive plots for equal-weighted breadth"""
     fig = make_subplots(
         rows=4, cols=1,
@@ -434,7 +439,7 @@ def plot_equal_weighted_breadth(breadth_df):
         )
     
     fig.update_layout(
-        title_text='S&P 500 Equal-Weighted Market Breadth (% Stocks with Positive Momentum)',
+        title_text=f'{label} Equal-Weighted Market Breadth (% Stocks with Positive Momentum)',
         title_font_size=18,
         height=1400,
         width=1100,
@@ -442,8 +447,8 @@ def plot_equal_weighted_breadth(breadth_df):
     )
     
     add_crosshairs(fig)
-    fig.write_html('sp500_equal_weighted_breadth.html')
-    print("\nSaved interactive equal-weighted breadth plots to 'sp500_equal_weighted_breadth.html'")
+    fig.write_html(output_file)
+    print(f"\nSaved interactive equal-weighted breadth plots to '{output_file}'")
     fig.show()
     return fig
 
@@ -672,7 +677,7 @@ def plot_breadth_spread(spread_df):
     fig.show()
     return fig
 
-def plot_cap_weighted_history(history_df):
+def plot_cap_weighted_history(history_df, label='S&P 500', output_file='sp500_cap_weighted_breadth_history.html'):
     """Plot historical cap-weighted breadth data"""
     if len(history_df) < 2:
         print("\nNot enough historical data to plot cap-weighted breadth yet.")
@@ -715,7 +720,7 @@ def plot_cap_weighted_history(history_df):
     fig.add_hrect(y0=90, y1=100, fillcolor="green", opacity=0.1, line_width=0)
     
     fig.update_layout(
-        title='S&P 500 Market-Cap Weighted Breadth Over Time',
+        title=f'{label} Market-Cap Weighted Breadth Over Time',
         title_font_size=18,
         xaxis_title='Date',
         yaxis_title='Breadth (% of Market Cap with Positive Momentum)',
@@ -735,8 +740,8 @@ def plot_cap_weighted_history(history_df):
     )
     
     add_crosshairs(fig)
-    fig.write_html('sp500_cap_weighted_breadth_history.html')
-    print("Saved interactive cap-weighted breadth history to 'sp500_cap_weighted_breadth_history.html'")
+    fig.write_html(output_file)
+    print(f"Saved interactive cap-weighted breadth history to '{output_file}'")
     fig.show()
     return fig
 
@@ -913,30 +918,30 @@ def add_crosshairs(fig):
 
 DASHBOARD_FILE = 'sp500_mkt_breadth_dash.html'
 
-def build_dashboard(sections, as_of, output_file=DASHBOARD_FILE):
+def build_dashboard(sections, as_of, output_file=DASHBOARD_FILE, title='S&P 500 Market Breadth Dashboard'):
     """Write every chart into one self-contained HTML page.
 
     sections: list of (title, plotly Figure or None). None entries are skipped.
     plotly.js is embedded once so the page works offline.
     """
-    sections = [(title, fig) for title, fig in sections if fig is not None]
+    sections = [(name, fig) for name, fig in sections if fig is not None]
     if not sections:
         print("\nNo charts to put in the dashboard.")
         return
 
     nav, blocks = [], []
-    for i, (title, fig) in enumerate(sections):
+    for i, (name, fig) in enumerate(sections):
         anchor = f'chart-{i + 1}'
-        nav.append(f'<a href="#{anchor}">{title}</a>')
+        nav.append(f'<a href="#{anchor}">{name}</a>')
         chart_html = fig.to_html(full_html=False, include_plotlyjs=(i == 0))
-        blocks.append(f'<section id="{anchor}"><h2>{title}</h2>{chart_html}</section>')
+        blocks.append(f'<section id="{anchor}"><h2>{name}</h2>{chart_html}</section>')
 
     page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>S&amp;P 500 Breadth Dashboard</title>
+<title>{title.replace('&', '&amp;')}</title>
 <style>
   body {{ font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 0;
          background: #f5f6f8; color: #222; }}
@@ -954,7 +959,7 @@ def build_dashboard(sections, as_of, output_file=DASHBOARD_FILE):
 </head>
 <body>
 <header>
-  <h1>S&amp;P 500 Market Breadth Dashboard</h1>
+  <h1>{title.replace('&', '&amp;')}</h1>
   <p>Data as of {as_of} &middot; generated {datetime.now().strftime('%Y-%m-%d %H:%M')}</p>
 </header>
 <nav>{''.join(nav)}</nav>

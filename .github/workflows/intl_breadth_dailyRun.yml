@@ -1,0 +1,53 @@
+name: Daily International Breadth (EFA, EEM)
+
+on:
+  schedule:
+    # 21:47 UTC: after Brazil/Mexico close. GitHub often starts scheduled runs several hours
+    # late; even ~8h late this lands before European markets open (07:00 UTC). Asian markets
+    # trading the next day are dropped as incomplete trailing days by the script.
+    - cron: '47 21 * * *'
+  workflow_dispatch:
+
+jobs:
+  run-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: pip install yfinance pandas numpy plotly beautifulsoup4 requests lxml
+
+      - name: Run international breadth analysis
+        run: python intl_breadth.py
+
+      - name: Commit and push data files
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add efa_*.csv eem_*.csv
+          if git diff --staged --quiet; then echo "No data changes"; exit 0; fi
+          git commit -m "Update international breadth data - $(date +'%Y-%m-%d')"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            echo "Push attempt $i failed; retrying"; sleep 15
+          done
+          exit 1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload HTML charts as artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: intl-breadth-charts-${{ github.run_number }}
+          path: |
+            efa_*.html
+            eem_*.html
+            intl_mkt_breadth_dash.html
+          retention-days: 30
