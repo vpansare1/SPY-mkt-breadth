@@ -1,0 +1,21 @@
+name: Global Country Breadth Data Check
+
+on:
+  workflow_dispatch:   # manual only; commits nothing
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install yfinance pandas requests
+      - run: python global_coverage_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: global-coverage-${{ github.run_number }}
+          path: global_cov_*.csv
+          retention-days: 30
