@@ -218,13 +218,21 @@ def calculate_momentum(prices_df, window):
     momentum = (prices_df - prices_df.shift(window)) / prices_df.shift(window)
     return momentum
 
-def calculate_equal_weighted_breadth(prices_df):
-    """Calculate equal-weighted market breadth for all windows"""
+def history_eligibility(prices_df):
+    """True where a stock has at least 12 months of price history (a valid 12M momentum).
+    Breadth counts only these stocks in every window, so all windows use the same group."""
+    return calculate_momentum(prices_df, MOMENTUM_WINDOWS['12M']).notna()
+
+def calculate_equal_weighted_breadth(prices_df, eligible=None):
+    """Calculate equal-weighted market breadth for all windows.
+    eligible: optional mask of stocks to count on each date (see history_eligibility)."""
     breadth_data = {}
     
     for window_name, window_days in MOMENTUM_WINDOWS.items():
         print(f"Calculating {window_name} momentum...")
         momentum = calculate_momentum(prices_df, window_days)
+        if eligible is not None:
+            momentum = momentum.where(eligible)
         
         # Count % of stocks with positive momentum each day
         positive_count = (momentum > 0).sum(axis=1)
@@ -996,6 +1004,8 @@ def main():
         return
 
     prices_df = drop_incomplete_trailing_days(prices_df)
+    # Breadth counts a stock only once it has 12 months of history (all windows, both weightings)
+    eligible = history_eligibility(prices_df)
     
     # Data quality diagnostics: non-NaN ticker counts for recent dates
     print("\n" + "-" * 70)
@@ -1013,7 +1023,7 @@ def main():
     print("CALCULATING EQUAL-WEIGHTED BREADTH")
     print("=" * 70)
     
-    breadth_df = calculate_equal_weighted_breadth(prices_df)
+    breadth_df = calculate_equal_weighted_breadth(prices_df, eligible)
     
     # Print summary statistics
     print("\n" + "-" * 70)
@@ -1068,7 +1078,7 @@ def main():
     print("CALCULATING MARKET-CAP WEIGHTED BREADTH (LATEST DAY)")
     print("=" * 70)
     
-    cap_weighted_latest = calculate_cap_weighted_breadth(prices_df, components_df)
+    cap_weighted_latest = calculate_cap_weighted_breadth(prices_df, components_df, eligible=eligible)
     fig_cap_history = None
     
     print("\n" + "-" * 70)
@@ -1096,7 +1106,7 @@ def main():
     print("\n" + "=" * 70)
     print(f"CHECKING LAST {CATCHUP_TRADING_DAYS} TRADING DAYS FOR MISSING CAP-WEIGHTED DATA")
     print("=" * 70)
-    catch_up_cap_weighted(prices_df, components_df)
+    catch_up_cap_weighted(prices_df, components_df, eligible=eligible)
 
     # 8. Plot cap-weighted history from the saved file (even if today's row was skipped)
     if os.path.exists(DATA_FILE):

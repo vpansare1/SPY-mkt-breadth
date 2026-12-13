@@ -103,6 +103,9 @@ def calculate_cap_weighted_breadth_for_date(prices_df, weights_df, target_date,
     actual_date = matches[0]
 
     weight_map = dict(zip(weights_df['symbol'], weights_df['weight']))
+    # Same rule as the nightly run: count a stock only once it has 12 months of history
+    eligible = calculate_momentum(prices_df, MOMENTUM_WINDOWS['12M']).loc[actual_date].notna()
+    weight_map = {k: v for k, v in weight_map.items() if k in eligible.index and eligible[k]}
     results = []
 
     for window_name, window_days in MOMENTUM_WINDOWS.items():
