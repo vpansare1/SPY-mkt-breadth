@@ -54,6 +54,7 @@ EXCHANGE_RULES = [
     ('athens', '.AT', 0), ('warsaw', '.WA', 0), ('budapest', '.BD', 0), ('prague', '.PR', 0),
     ('qatar', '.QA', 0), ('kuwait', '.KW', 0), ('dubai', '.AE', 0), ('abu dhabi', '.AE', 0),
     ('egypt', '.CA', 0), ('cairo', '.CA', 0), ('colombia', '.CL', 0), ('lima', '.LM', 0),
+    ('nasdaq omx nordic', '.ST', 0), ('xbsp', '.SA', 0), ('bse ltd', '.BO', 0),
     ('new york', '', 0), ('nyse', '', 0), ('nasdaq', '', 0),
 ]
 # Alternate suffixes to try when the primary symbol returns nothing
@@ -121,9 +122,12 @@ def to_yahoo(ticker, exchange):
         if key in ex:
             if pad and t.isdigit():
                 t = t.zfill(pad)
-            t = re.sub(r'[\s/]+', '-', t)
             if suffix == '.BK':
-                t = re.sub(r'-(R|F|NVDR)$', '', t)   # Thai foreign/NVDR board markers
+                t = re.sub(r'[.-](R|F|NVDR)$', '', t)   # Thai NVDR / foreign-board markers
+            if suffix == '.IS':
+                t = re.sub(r'\.E$', '', t)              # Turkish '.E' equity marker
+            t = t.replace('*', '')                        # Mexican series marker (WALMEX*)
+            t = re.sub(r'[\s/.]+', '-', t)               # BT.A -> BT-A, NOVO B -> NOVO-B
             return t + suffix, suffix
     return None, None
 
@@ -200,6 +204,32 @@ def main():
                 h.loc[h['Yahoo'] == orig, 'Yahoo'] = alt_sym
                 ok.add(alt_sym)
 
+    # Last resort: look the company up by name in Yahoo's search, keeping only
+    # results on the same exchange (Malaysia, Abu Dhabi, Philippines use numeric codes)
+    misses = h[~h['Yahoo'].isin(ok) & h['Suffix'].notna() & (h['Weight'] > 0)]
+    found = {}
+    print(f"\nSearching Yahoo by name for {len(misses)} remaining holdings...")
+    for _, r in misses.iterrows():
+        suffix = r['Suffix']
+        try:
+            quotes = yf.Search(str(r['Name']), max_results=10).quotes
+        except Exception:
+            continue
+        cands = [q['symbol'] for q in quotes
+                 if q.get('quoteType') == 'EQUITY' and (q['symbol'].endswith(suffix) if suffix else '.' not in q['symbol'])]
+        if cands:
+            found[r['Yahoo']] = cands[0]
+        time.sleep(0.3)
+    if found:
+        name_closes = download_closes(sorted(set(found.values())))
+        n_new = 0
+        for orig, sym in found.items():
+            if sym in name_closes.columns and usable(name_closes[sym], today):
+                h.loc[h['Yahoo'] == orig, 'Yahoo'] = sym
+                ok.add(sym)
+                n_new += 1
+        print(f"  name search found usable prices for {n_new} of {len(misses)}")
+
     h['Usable'] = h['Yahoo'].isin(ok)
     h['Status'] = np.where(h['Yahoo'].isna(), 'unknown exchange',
                            np.where(h['Usable'], 'ok', 'no/short price data'))
@@ -224,6 +254,9 @@ def main():
     print(summary.round(2).to_string(index=False))
 
     misses = h[~h['Usable']].sort_values('Weight', ascending=False)
+    print("\nEXAMPLE MISSES BY EXCHANGE")
+    for (fund, ex), g in misses[misses['Weight'] > 0].groupby(['Fund', 'Exchange']):
+        print(f"  {fund} {ex}: " + ', '.join(f"{t}->{y}" for t, y in zip(g['Ticker'].head(5), g['Yahoo'].head(5))))
     print("\nLARGEST MISSING HOLDINGS")
     print(misses[['Fund', 'Ticker', 'Name', 'Exchange', 'Yahoo', 'Weight', 'Status']]
           .head(40).to_string(index=False))
