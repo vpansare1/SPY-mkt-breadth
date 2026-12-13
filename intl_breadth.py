@@ -21,11 +21,13 @@ Combined page: intl_mkt_breadth_dash.html
 
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 import MarketBreadth as mb
 from intl_coverage_test import FUNDS, ALTERNATES, fetch_holdings, to_yahoo
@@ -34,8 +36,9 @@ REGIONS = {
     'EFA': {'label': 'Developed ex-US (EFA)', 'prefix': 'efa'},
     'EEM': {'label': 'Emerging Markets (EEM)', 'prefix': 'eem'},
 }
-LOOKBACK_YEARS = 21          # 20 years of breadth + 1 year for 12M momentum
-MIN_STOCKS = 100             # equal-weighted breadth needs at least this many stocks with data
+START_DATE = '1997-01-01'    # prices from 1997 so every momentum window has readings from 1998
+MIN_STOCKS = 30              # equal-weighted breadth needs at least this many stocks with data;
+                             # see the coverage panel for how thin the early years are
 MAX_STALE_DAYS = 10          # a symbol counts as live if it has a price within this many days
 TRAILING_MIN_COVERAGE = 0.90 # trailing day needs 90% of the usual ticker count: real EEM is ~95% on Fridays (no Gulf), ~81% when only Asia has traded
 FFILL_LIMIT = 8              # carry a price across up to 8 missing weekdays (holidays, e.g. Lunar New Year)
@@ -155,6 +158,67 @@ def prepare_prices(prices):
     return prices.reindex(calendar).ffill(limit=FFILL_LIMIT)
 
 
+def data_coverage(prices, h):
+    """How much of today's fund has a price on each date: stock count, % of today's
+    holdings, and % of today's fund weight."""
+    has_price = prices.notna()
+    w = h[h['Usable']].groupby('Yahoo')['Weight'].sum().reindex(prices.columns).fillna(0)
+    return pd.DataFrame({
+        'n_stocks': has_price.sum(axis=1),
+        'pct_holdings': has_price.sum(axis=1) / len(h) * 100,
+        'pct_weight': has_price.mul(w, axis=1).sum(axis=1) / h['Weight'].sum() * 100,
+    })
+
+
+def print_coverage_by_year(coverage):
+    yearly = coverage.groupby(coverage.index.year).first()
+    print("\n  Share of today's fund with price data (first trading day of each year):")
+    print("  Year  Stocks  % of holdings  % of weight")
+    for year, r in yearly.iterrows():
+        print(f"  {year}  {int(r['n_stocks']):6d}  {r['pct_holdings']:13.1f}  {r['pct_weight']:11.1f}")
+
+
+def plot_equal_weighted_with_coverage(breadth, coverage, label, output_file):
+    """Four breadth panels (1M/3M/6M/12M) plus a data-coverage panel underneath."""
+    windows = list(mb.MOMENTUM_WINDOWS)
+    fig = make_subplots(
+        rows=5, cols=1, shared_xaxes=True, vertical_spacing=0.035,
+        row_heights=[1, 1, 1, 1, 0.8],
+        subplot_titles=[f'{w} Momentum Breadth' for w in windows] +
+                       ["Data coverage: share of today's fund with price data"])
+    for i, (w, color) in enumerate(zip(windows, ['steelblue', 'darkgreen', 'darkorange', 'crimson']), 1):
+        fig.add_trace(go.Scatter(x=breadth.index, y=breadth[w], name=w, line=dict(color=color, width=1.6),
+                                 showlegend=False, hovertemplate=f'{w} breadth: ' + '%{y:.1f}%<extra></extra>'),
+                      row=i, col=1)
+        fig.add_hline(y=50, line_dash='dash', line_color='red', line_width=1, opacity=0.7, row=i, col=1)
+        fig.add_hrect(y0=0, y1=10, fillcolor='red', opacity=0.1, line_width=0, row=i, col=1)
+        fig.add_hrect(y0=90, y1=100, fillcolor='green', opacity=0.1, line_width=0, row=i, col=1)
+        fig.update_yaxes(title_text='Breadth (%)', range=[0, 100], row=i, col=1)
+
+    cov = coverage.loc[coverage.index >= breadth.index[0]]
+    fig.add_trace(go.Scatter(x=cov.index, y=cov['pct_weight'], name='% of fund weight',
+                             line=dict(color='#444', width=1.8), customdata=cov['n_stocks'],
+                             hovertemplate='Coverage: %{y:.1f}% of weight (%{customdata:.0f} stocks)<extra></extra>'),
+                  row=5, col=1)
+    fig.add_trace(go.Scatter(x=cov.index, y=cov['pct_holdings'], name='% of holdings (count)',
+                             line=dict(color='#999', width=1.5, dash='dot'),
+                             hovertemplate='Coverage: %{y:.1f}% of holdings<extra></extra>'),
+                  row=5, col=1)
+    fig.update_yaxes(title_text='Coverage (%)', range=[0, 105], row=5, col=1)
+    fig.update_xaxes(showgrid=True, gridcolor='lightgray', dtick='M24')
+    fig.update_yaxes(showgrid=True, gridcolor='lightgray')
+    fig.update_layout(
+        title_text=(f'{label} Equal-Weighted Market Breadth (% Stocks with Positive Momentum, local currency)'
+                    '<br><sup>Built from current fund members only: earlier years cover fewer stocks '
+                    '(see bottom panel)</sup>'),
+        title_font_size=17, height=1500, width=1100, hovermode='x unified', plot_bgcolor='white',
+        legend=dict(orientation='h', yanchor='top', y=-0.03, xanchor='left', x=0))
+    mb.add_crosshairs(fig)
+    fig.write_html(output_file)
+    print(f"\nSaved interactive equal-weighted breadth plots to '{output_file}'")
+    return fig
+
+
 def equal_weighted_breadth(prices):
     """% of stocks with positive momentum per window; NaN where fewer than MIN_STOCKS."""
     out = {}
@@ -183,7 +247,9 @@ def run_region(fund, cfg, start, today):
     breadth = equal_weighted_breadth(prices)
     print(f"\n  Equal-weighted breadth from {breadth.index[0].date()} to {breadth.index[-1].date()}")
     print("  Latest (%):", breadth.iloc[-1].round(1).to_dict())
-    fig_eq = mb.plot_equal_weighted_breadth(breadth, label, f'{prefix}_equal_weighted_breadth.html')
+    coverage = data_coverage(prices, h)
+    print_coverage_by_year(coverage)
+    fig_eq = plot_equal_weighted_with_coverage(breadth, coverage, label, f'{prefix}_equal_weighted_breadth.html')
 
     # Cap-weighted breadth with today's actual fund weights
     weights = (h[h['Usable']].groupby('Yahoo')['Weight'].sum().reset_index()
@@ -207,7 +273,7 @@ def run_region(fund, cfg, start, today):
 
 def main():
     today = pd.Timestamp(datetime.now().date())
-    start = (today - timedelta(days=LOOKBACK_YEARS * 365)).strftime('%Y-%m-%d')
+    start = START_DATE
     sections, dates = [], []
     for fund, cfg in REGIONS.items():
         try:
