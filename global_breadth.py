@@ -252,6 +252,10 @@ def main():
     print(f"\n  Breadth from {eq.index[0].date()} to {eq.index[-1].date()}")
     print("  Equal-weighted latest (%):", eq.iloc[-1].round(1).to_dict())
     print("  Cap-weighted latest (%):  ", cap.iloc[-1].round(1).to_dict())
+    mom_now = pd.DataFrame({w: (tr.iloc[-1] / tr.iloc[-1 - d] - 1) * 100 for w, d in mb.MOMENTUM_WINDOWS.items()})
+    mom_now['last_price_date'] = [tr[c].last_valid_index().date() for c in tr.columns]
+    print("\n  Latest momentum by country (% , USD total return):")
+    print(mom_now.round(1).sort_values('12M', ascending=False).to_string())
     print("\n  Countries counted (first trading day of each year):")
     for y, r in coverage.groupby(coverage.index.year).first().iterrows():
         print(f"  {y}  {int(r['n']):3d} countries  {r['pct_weight']:5.1f}% of today's ACWI weight")
