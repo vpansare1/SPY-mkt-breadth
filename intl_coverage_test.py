@@ -21,11 +21,14 @@ import pandas as pd
 import requests
 import yfinance as yf
 
+# Holdings file URLs, tried in order (BlackRock's current address first, older one as fallback)
 FUNDS = {
-    'EFA': 'https://www.ishares.com/us/products/239623/ishares-msci-eafe-etf/'
-           '1467271812596.ajax?fileType=csv&fileName=EFA_holdings&dataType=fund',
-    'EEM': 'https://www.ishares.com/us/products/239637/ishares-msci-emerging-markets-etf/'
-           '1467271812596.ajax?fileType=csv&fileName=EEM_holdings&dataType=fund',
+    'EFA': ['https://www.blackrock.com/us/individual/products/239623/ishares-msci-eafe-etf/latest-holdings.csv',
+            'https://www.ishares.com/us/products/239623/ishares-msci-eafe-etf/'
+            '1467271812596.ajax?fileType=csv&fileName=EFA_holdings&dataType=fund'],
+    'EEM': ['https://www.blackrock.com/us/individual/products/239637/ishares-msci-emerging-markets-etf/latest-holdings.csv',
+            'https://www.ishares.com/us/products/239637/ishares-msci-emerging-markets-etf/'
+            '1467271812596.ajax?fileType=csv&fileName=EEM_holdings&dataType=fund'],
 }
 HEADERS = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                          '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'}
@@ -61,7 +64,24 @@ MIN_DAYS = 200           # need about a year of prices (12M momentum)
 MAX_STALE_DAYS = 10      # latest price must be recent
 
 
-def fetch_holdings(fund, url):
+def fetch_holdings(fund, urls):
+    for url in urls:
+        try:
+            return parse_holdings(fund, url)
+        except Exception as e:
+            print(f"{fund}: {url[:90]}... failed: {e!r}")
+    raise RuntimeError(f"no working holdings URL for {fund}")
+
+
+def col(df, *keys):
+    """First column whose name contains any of the keys (case-insensitive)."""
+    for c in df.columns:
+        if any(k in c.lower() for k in keys):
+            return c
+    return None
+
+
+def parse_holdings(fund, url):
     r = requests.get(url, headers=HEADERS, timeout=60)
     print(f"{fund}: HTTP {r.status_code}, {r.headers.get('Content-Type')}, "
           f"{len(r.content)} bytes, final URL {r.url[:120]}")
@@ -75,10 +95,19 @@ def fetch_holdings(fund, url):
         print(text[:800])
         raise ValueError('holdings header not found')
     as_of = next((l for l in lines[:start] if 'as of' in l.lower()), '').replace('"', '').strip()
-    df = pd.read_csv(io.StringIO('\n'.join(lines[start:])), on_bad_lines='skip')
+    df = pd.read_csv(io.StringIO('\n'.join(lines[start:])), on_bad_lines='skip', dtype=str)
     df.columns = [c.strip() for c in df.columns]
-    df = df[df['Asset Class'].astype(str).str.strip().eq('Equity')].copy()
-    df['Weight'] = pd.to_numeric(df['Weight (%)'].astype(str).str.replace(',', ''), errors='coerce')
+    print(f"{fund}: columns {list(df.columns)}")
+    ticker_c, weight_c, exch_c, asset_c = col(df, 'ticker'), col(df, 'weight'), col(df, 'exchange'), col(df, 'asset class')
+    if not (ticker_c and weight_c and exch_c):
+        raise ValueError('missing ticker/weight/exchange column')
+    df = df.rename(columns={ticker_c: 'Ticker', exch_c: 'Exchange'})
+    if col(df, 'name') and 'Name' not in df.columns:
+        df = df.rename(columns={col(df, 'name'): 'Name'})
+    if asset_c:
+        df = df[df[asset_c].astype(str).str.strip().str.lower().eq('equity')].copy()
+    df['Weight'] = pd.to_numeric(df[weight_c].astype(str).str.replace(',', '').str.replace('%', ''), errors='coerce')
+    df = df[df['Weight'].notna() & df['Ticker'].notna()].copy()
     df['Fund'] = fund
     print(f"{fund}: {len(df)} equity holdings, weight {df['Weight'].sum():.1f}% ({as_of})")
     return df
@@ -130,9 +159,9 @@ def usable(series, today):
 
 def main():
     holdings = []
-    for fund, url in FUNDS.items():
+    for fund, urls in FUNDS.items():
         try:
-            holdings.append(fetch_holdings(fund, url))
+            holdings.append(fetch_holdings(fund, urls))
         except Exception as e:
             print(f"ERROR fetching {fund} holdings: {e}")
     if not holdings:
