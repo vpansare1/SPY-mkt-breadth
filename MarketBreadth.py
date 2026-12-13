@@ -235,7 +235,8 @@ def calculate_equal_weighted_breadth(prices_df):
     
     return pd.DataFrame(breadth_data)
 
-def calculate_cap_weighted_breadth(prices_df, weights_df, min_total_weight=90.0, target_date=None):
+def calculate_cap_weighted_breadth(prices_df, weights_df, min_total_weight=90.0, target_date=None,
+                                   eligible=None):
     """Calculate market-cap weighted breadth for most recent day.
 
     Skips any window where total_weight < min_total_weight, which indicates
@@ -248,6 +249,10 @@ def calculate_cap_weighted_breadth(prices_df, weights_df, min_total_weight=90.0,
     
     # Create weight mapping
     weight_map = dict(zip(weights_df['symbol'], weights_df['weight']))
+    # Optional: count only stocks marked eligible on this date (e.g. >= 12 months of history)
+    if eligible is not None:
+        ok = eligible.loc[latest_date]
+        weight_map = {k: v for k, v in weight_map.items() if k in ok.index and ok[k]}
     
     for window_name, window_days in MOMENTUM_WINDOWS.items():
         momentum = calculate_momentum(prices_df, window_days)
@@ -320,7 +325,7 @@ def load_weights_for_date(target_date, fallback_df, max_gap_days=5, weights_file
     return fallback_df, "current weights (no saved snapshot within 5 days)"
 
 def catch_up_cap_weighted(prices_df, current_weights_df, n_days=CATCHUP_TRADING_DAYS,
-                          data_file=None, weights_file=None):
+                          data_file=None, weights_file=None, eligible=None):
     """Recalculate any of the last n_days trading days that are missing or have fewer
     than all windows in the history file. Returns the number of days filled."""
     data_file = data_file or DATA_FILE
@@ -335,7 +340,7 @@ def catch_up_cap_weighted(prices_df, current_weights_df, n_days=CATCHUP_TRADING_
             continue
         weights_df, source = load_weights_for_date(day, current_weights_df, weights_file=weights_file)
         print(f"  Filling {day.strftime('%Y-%m-%d')} using {source}")
-        rows = calculate_cap_weighted_breadth(prices_df, weights_df, target_date=d)
+        rows = calculate_cap_weighted_breadth(prices_df, weights_df, target_date=d, eligible=eligible)
         if rows.empty:
             print(f"    Still below the coverage threshold - leaving {day.strftime('%Y-%m-%d')} for a later run")
             continue

@@ -36,7 +36,7 @@ REGIONS = {
     'EFA': {'label': 'Developed ex-US (EFA)', 'prefix': 'efa'},
     'EEM': {'label': 'Emerging Markets (EEM)', 'prefix': 'eem'},
 }
-START_DATE = '1997-01-01'    # prices from 1997 so every momentum window has readings from 1998
+START_DATE = '1997-01-01'    # prices from 1997: stocks need 12 months of history, so readings start in 1998
 MIN_STOCKS = 30              # equal-weighted breadth needs at least this many stocks with data;
                              # see the coverage panel for how thin the early years are
 MAX_STALE_DAYS = 10          # a symbol counts as live if it has a price within this many days
@@ -158,11 +158,17 @@ def prepare_prices(prices):
     return prices.reindex(calendar).ffill(limit=FFILL_LIMIT)
 
 
-def data_coverage(prices, h):
-    """How much of today's fund has a price on each date: stock count, % of today's
-    holdings, and % of today's fund weight."""
-    has_price = prices.notna()
-    w = h[h['Usable']].groupby('Yahoo')['Weight'].sum().reindex(prices.columns).fillna(0)
+def eligibility(prices):
+    """True where a stock has at least 12 months of price history (a valid 12M momentum).
+    Only these stocks count in any window, so every window uses the same group."""
+    return mb.calculate_momentum(prices, mb.MOMENTUM_WINDOWS['12M']).notna()
+
+
+def data_coverage(eligible, h):
+    """How much of today's fund is counted in breadth on each date: stock count,
+    % of today's holdings, and % of today's fund weight."""
+    has_price = eligible
+    w = h[h['Usable']].groupby('Yahoo')['Weight'].sum().reindex(eligible.columns).fillna(0)
     return pd.DataFrame({
         'n_stocks': has_price.sum(axis=1),
         'pct_holdings': has_price.sum(axis=1) / len(h) * 100,
@@ -172,7 +178,7 @@ def data_coverage(prices, h):
 
 def print_coverage_by_year(coverage):
     yearly = coverage.groupby(coverage.index.year).first()
-    print("\n  Share of today's fund with price data (first trading day of each year):")
+    print("\n  Share of today's fund counted in breadth (>= 12 months of history), first trading day of each year:")
     print("  Year  Stocks  % of holdings  % of weight")
     for year, r in yearly.iterrows():
         print(f"  {year}  {int(r['n_stocks']):6d}  {r['pct_holdings']:13.1f}  {r['pct_weight']:11.1f}")
@@ -185,7 +191,7 @@ def plot_equal_weighted_with_coverage(breadth, coverage, label, output_file):
         rows=5, cols=1, shared_xaxes=True, vertical_spacing=0.035,
         row_heights=[1, 1, 1, 1, 0.8],
         subplot_titles=[f'{w} Momentum Breadth' for w in windows] +
-                       ["Data coverage: share of today's fund with price data"])
+                       ["Coverage: share of today's fund counted (stocks with 12+ months of history)"])
     for i, (w, color) in enumerate(zip(windows, ['steelblue', 'darkgreen', 'darkorange', 'crimson']), 1):
         fig.add_trace(go.Scatter(x=breadth.index, y=breadth[w], name=w, line=dict(color=color, width=1.6),
                                  showlegend=False, hovertemplate=f'{w} breadth: ' + '%{y:.1f}%<extra></extra>'),
@@ -209,8 +215,8 @@ def plot_equal_weighted_with_coverage(breadth, coverage, label, output_file):
     fig.update_yaxes(showgrid=True, gridcolor='lightgray')
     fig.update_layout(
         title_text=(f'{label} Equal-Weighted Market Breadth (% Stocks with Positive Momentum, local currency)'
-                    '<br><sup>Built from current fund members only: earlier years cover fewer stocks '
-                    '(see bottom panel)</sup>'),
+                    '<br><sup>Stocks count once they have 12+ months of history; built from current fund members only, '
+                    'so earlier years cover fewer stocks (see bottom panel)</sup>'),
         title_font_size=17, height=1500, width=1100, hovermode='x unified', plot_bgcolor='white',
         legend=dict(orientation='h', yanchor='top', y=-0.03, xanchor='left', x=0))
     mb.add_crosshairs(fig)
@@ -219,11 +225,12 @@ def plot_equal_weighted_with_coverage(breadth, coverage, label, output_file):
     return fig
 
 
-def equal_weighted_breadth(prices):
-    """% of stocks with positive momentum per window; NaN where fewer than MIN_STOCKS."""
+def equal_weighted_breadth(prices, eligible):
+    """% of eligible stocks (12+ months of history) with positive momentum per window;
+    NaN where fewer than MIN_STOCKS are eligible."""
     out = {}
     for name, days in mb.MOMENTUM_WINDOWS.items():
-        mom = mb.calculate_momentum(prices, days)
+        mom = mb.calculate_momentum(prices, days).where(eligible)
         n = mom.notna().sum(axis=1)
         out[name] = ((mom > 0).sum(axis=1) / n * 100).where(n >= MIN_STOCKS)
     return pd.DataFrame(out).dropna(how='all')
@@ -244,24 +251,26 @@ def run_region(fund, cfg, start, today):
     as_of = prices.index[-1].strftime('%Y-%m-%d')
 
     # Equal-weighted breadth (full history)
-    breadth = equal_weighted_breadth(prices)
+    eligible = eligibility(prices)
+    breadth = equal_weighted_breadth(prices, eligible)
     print(f"\n  Equal-weighted breadth from {breadth.index[0].date()} to {breadth.index[-1].date()}")
     print("  Latest (%):", breadth.iloc[-1].round(1).to_dict())
-    coverage = data_coverage(prices, h)
+    coverage = data_coverage(eligible, h)
     print_coverage_by_year(coverage)
     fig_eq = plot_equal_weighted_with_coverage(breadth, coverage, label, f'{prefix}_equal_weighted_breadth.html')
 
     # Cap-weighted breadth with today's actual fund weights
     weights = (h[h['Usable']].groupby('Yahoo')['Weight'].sum().reset_index()
                .rename(columns={'Yahoo': 'symbol', 'Weight': 'weight'}))
-    latest = mb.calculate_cap_weighted_breadth(prices, weights)
+    latest = mb.calculate_cap_weighted_breadth(prices, weights, eligible=eligible)
     if latest.empty:
         print("  No cap-weighted rows passed the 90% coverage check - skipping save")
     else:
         print(latest.to_string(index=False))
         mb.save_cap_weighted_data(latest, data_file)
         mb.save_weights_history(weights, latest['Date'].iloc[0], weights_file, label)
-    mb.catch_up_cap_weighted(prices, weights, data_file=data_file, weights_file=weights_file)
+    mb.catch_up_cap_weighted(prices, weights, data_file=data_file, weights_file=weights_file,
+                             eligible=eligible)
 
     fig_cap = None
     if os.path.exists(data_file):
