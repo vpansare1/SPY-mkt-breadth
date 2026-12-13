@@ -1,0 +1,53 @@
+name: Combined Breadth Dashboard
+
+# Rebuilds the 8-chart page whenever one of the nightly breadth jobs finishes, using the
+# latest successful run of each job.
+on:
+  workflow_run:
+    workflows:
+      - Daily S&P 500 Breadth Analysis
+      - Daily International Breadth (EFA, EEM)
+      - Daily Global Country Breadth
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  combine:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: pip install yfinance pandas numpy plotly beautifulsoup4 requests lxml
+
+      - name: Download latest chart data from each breadth job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for wf in MarketBreadth_dailyRun.yml intl_breadth_dailyRun.yml global_breadth_dailyRun.yml; do
+            id=$(gh run list -R "${{ github.repository }}" --workflow "$wf" --status success --limit 1 \
+                 --json databaseId --jq '.[0].databaseId')
+            if [ -z "$id" ]; then echo "No successful run of $wf"; continue; fi
+            echo "Using $wf run $id"
+            gh run download "$id" -R "${{ github.repository }}" -D "artifacts/$wf" || echo "Download failed for $wf"
+          done
+
+      - name: Build combined dashboard
+        run: python combine_dashboards.py artifacts
+
+      - name: Upload combined dashboard
+        uses: actions/upload-artifact@v4
+        with:
+          name: combined-breadth-dashboard-${{ github.run_number }}
+          path: combined_mkt_breadth_dash.html
+          retention-days: 30

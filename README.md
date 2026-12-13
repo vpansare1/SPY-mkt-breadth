@@ -11,6 +11,7 @@ price momentum over 1, 3, 6 and 12 months.
 | `MarketBreadth.py` (S&P 500) | `MarketBreadth_dailyRun.yml`, 23:17 UTC | `sp500_breadth_history.csv`, `sp500_weights_history.csv` |
 | `intl_breadth.py` (EFA, EEM; local currency) | `intl_breadth_dailyRun.yml`, 21:47 UTC | `efa_*.csv`, `eem_*.csv` |
 | `global_breadth.py` (42 countries via country funds; USD) | `global_breadth_dailyRun.yml`, 23:27 UTC | `global_country_weights_history.csv` |
+| `combine_dashboards.py`: 8-chart page (equal + cap for US, dev ex-US, EM, global) | `combined_dashboard.yml`, runs after each job above | none (artifact `combined_mkt_breadth_dash.html`) |
 
 Equal-weighted breadth is recalculated over the full price history on every run.
 Cap-weighted breadth is saved one day per run, using that day's index weights, so its

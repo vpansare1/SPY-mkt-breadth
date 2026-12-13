@@ -49,5 +49,6 @@ jobs:
           path: |
             efa_*.html
             eem_*.html
+            fig_*.json
             intl_mkt_breadth_dash.html
           retention-days: 30

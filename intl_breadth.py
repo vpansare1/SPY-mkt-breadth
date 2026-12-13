@@ -276,6 +276,8 @@ def run_region(fund, cfg, start, today):
     if os.path.exists(data_file):
         fig_cap = mb.plot_cap_weighted_history(pd.read_csv(data_file), label,
                                                f'{prefix}_cap_weighted_breadth_history.html')
+    mb.save_fig_json(fig_eq, f'{prefix}_equal', as_of)
+    mb.save_fig_json(fig_cap, f'{prefix}_cap', as_of)
     return as_of, [(f'{label}: Equal-Weighted Breadth', fig_eq),
                    (f'{label}: Cap-Weighted Breadth', fig_cap)]
 

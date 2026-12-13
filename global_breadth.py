@@ -268,6 +268,8 @@ def main():
                            "(early emerging-market weights approximate)", 'global_cap_weighted_breadth.html')
     latest_12m = (tr.iloc[-1] / tr.iloc[-1 - mb.MOMENTUM_WINDOWS['12M']] - 1) * 100
     fig_tbl = universe_table(segments, acwi, tr, latest_12m)
+    mb.save_fig_json(fig_eq, 'global_equal', as_of)
+    mb.save_fig_json(fig_cap, 'global_cap', as_of)
     mb.build_dashboard([('Equal-Weighted Country Breadth', fig_eq),
                         ('Cap-Weighted Country Breadth', fig_cap),
                         ('Countries and Funds Used', fig_tbl)],

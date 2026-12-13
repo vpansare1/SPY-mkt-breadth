@@ -43,5 +43,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: global-breadth-charts-${{ github.run_number }}
-          path: global_*.html
+          path: |
+            global_*.html
+            fig_*.json
           retention-days: 30

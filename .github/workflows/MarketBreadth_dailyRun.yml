@@ -47,4 +47,5 @@ jobs:
           name: breadth-charts-${{ github.run_number }}
           path: |
             *.html
+            fig_*.json
           retention-days: 30

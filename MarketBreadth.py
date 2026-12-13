@@ -929,6 +929,16 @@ def add_crosshairs(fig):
     fig.update_layout(spikedistance=-1, hoverdistance=-1)
     return fig
 
+def save_fig_json(fig, name, as_of):
+    """Save a chart as fig_<name>.json (with its data date) for the combined dashboard."""
+    if fig is None:
+        return
+    fig = go.Figure(fig)
+    fig.update_layout(meta={'as_of': as_of})
+    with open(f'fig_{name}.json', 'w') as f:
+        f.write(fig.to_json())
+    print(f"Saved chart data 'fig_{name}.json'")
+
 DASHBOARD_FILE = 'sp500_mkt_breadth_dash.html'
 
 def build_dashboard(sections, as_of, output_file=DASHBOARD_FILE, title='S&P 500 Market Breadth Dashboard'):
@@ -1134,6 +1144,10 @@ def main():
         ('SPY minus Median Stock Drawdown', fig_dd_spread),
         ('% of Stocks in Drawdown', fig_dd_thresholds),
     ], as_of=prices_df.index[-1].strftime('%Y-%m-%d'))
+
+    # Chart data for the combined US / developed / emerging / global dashboard
+    save_fig_json(fig_eq_breadth, 'sp500_equal', prices_df.index[-1].strftime('%Y-%m-%d'))
+    save_fig_json(fig_cap_history, 'sp500_cap', prices_df.index[-1].strftime('%Y-%m-%d'))
 
     print("\n" + "=" * 70)
     print("ANALYSIS COMPLETE!")
