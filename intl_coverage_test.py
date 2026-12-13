@@ -63,9 +63,17 @@ MAX_STALE_DAYS = 10      # latest price must be recent
 
 def fetch_holdings(fund, url):
     r = requests.get(url, headers=HEADERS, timeout=60)
+    print(f"{fund}: HTTP {r.status_code}, {r.headers.get('Content-Type')}, "
+          f"{len(r.content)} bytes, final URL {r.url[:120]}")
     r.raise_for_status()
-    lines = r.text.splitlines()
-    start = next(i for i, l in enumerate(lines) if l.lstrip('﻿"').startswith('Ticker'))
+    text = r.content.decode('utf-8-sig', errors='replace')
+    lines = text.splitlines()
+    start = next((i for i, l in enumerate(lines)
+                  if 'Ticker' in l and 'Weight' in l and l.count(',') >= 5), None)
+    if start is None:
+        print(f"{fund}: no holdings header found. First 800 characters of the response:")
+        print(text[:800])
+        raise ValueError('holdings header not found')
     as_of = next((l for l in lines[:start] if 'as of' in l.lower()), '').replace('"', '').strip()
     df = pd.read_csv(io.StringIO('\n'.join(lines[start:])), on_bad_lines='skip')
     df.columns = [c.strip() for c in df.columns]
