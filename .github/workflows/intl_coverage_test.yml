@@ -1,0 +1,30 @@
+name: International Breadth Coverage Test
+
+on:
+  workflow_dispatch:   # manual only; commits nothing
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: pip install yfinance pandas numpy requests lxml
+
+      - name: Run coverage test
+        run: python intl_coverage_test.py
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: intl-coverage-${{ github.run_number }}
+          path: intl_coverage_*.csv
+          retention-days: 30
