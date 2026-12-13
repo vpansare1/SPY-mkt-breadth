@@ -1,4 +1,5 @@
 Ticker,Exchange,Name,Yahoo
+1801,Tokyo Stock Exchange,TAISEI,1801.T
 ASML,Euronext Amsterdam,ASML HOLDING,ASML.AS
 ROP,SIX Swiss Exchange,ROCHE PS PAR AG,ROP.SW
 NOVN,SIX Swiss Exchange,NOVARTIS AG,NOVN.SW
@@ -420,7 +421,6 @@ MRO,London Stock Exchange,MELROSE INDUSTRIES PLC,MRO.L
 AGN,Euronext Amsterdam,AEGON,AGN.AS
 9502,Tokyo Stock Exchange,CHUBU ELECTRIC POWER INC,9502.T
 3,Hong Kong Exchanges And Clearing Ltd,HONG KONG AND CHINA GAS LTD,0003.HK
-1801,Tokyo Stock Exchange,TAISEI,1801.T
 BESI,Euronext Amsterdam,BE SEMICONDUCTOR INDUSTRIES NV,BESI.AS
 MAERSK B,Omx Nordic Exchange Copenhagen A/S,A P MOLLER MAERSK B,MAERSK-B.CO
 MZTF,Tel Aviv Stock Exchange,MIZRAHI TEFAHOT BANK LTD,MZTF.TA
