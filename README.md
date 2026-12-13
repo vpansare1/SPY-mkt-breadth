@@ -10,10 +10,26 @@ price momentum over 1, 3, 6 and 12 months.
 |---|---|---|
 | `MarketBreadth.py` (S&P 500) | `MarketBreadth_dailyRun.yml`, 23:17 UTC | `sp500_breadth_history.csv`, `sp500_weights_history.csv` |
 | `intl_breadth.py` (EFA, EEM; local currency) | `intl_breadth_dailyRun.yml`, 21:47 UTC | `efa_*.csv`, `eem_*.csv` |
+| `global_breadth.py` (42 countries via country funds; USD) | `global_breadth_dailyRun.yml`, 23:27 UTC | `global_country_weights_history.csv` |
 
 Equal-weighted breadth is recalculated over the full price history on every run.
 Cap-weighted breadth is saved one day per run, using that day's index weights, so its
 history only grows forward (with a 5-trading-day catch-up for missed days).
+
+## Global country breadth
+
+Each of 42 countries (99.9% of MSCI ACWI) is represented by a US-listed country fund,
+mostly iShares MSCI country ETFs. Where a country's ETF launched later, an older US-listed
+fund stands in before it, chained by returns (China: MCHFX before FXI before MCHI; Taiwan:
+TWN before EWT; India: IFN, MINDX, EPI before INDA; Korea: KF before EWY). History starts
+with the March 1996 country-ETF launches; readings start in 1997 once funds have 12 months
+of history. Momentum uses total-return prices in USD.
+
+Cap weights are today's MSCI ACWI country weights (iShares ACWI holdings), rolled back
+through history by each country's price change. This tracks relative market values as
+prices move, but not changes from new listings or index inclusions, so early
+emerging-market weights are approximate. Because the anchor is today's weights, the
+whole cap-weighted history is re-derived each run.
 
 ## Methodology changes
 

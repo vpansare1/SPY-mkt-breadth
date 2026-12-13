@@ -1,0 +1,47 @@
+name: Daily Global Country Breadth
+
+on:
+  schedule:
+    - cron: '27 23 * * *'   # after the US close; all country funds are US-listed
+  workflow_dispatch:
+
+jobs:
+  run-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: pip install yfinance pandas numpy plotly beautifulsoup4 requests lxml
+
+      - name: Run global country breadth
+        run: python global_breadth.py
+
+      - name: Commit and push ACWI country weights
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add global_country_weights_history.csv
+          if git diff --staged --quiet; then echo "No data changes"; exit 0; fi
+          git commit -m "Update global country weights - $(date +'%Y-%m-%d')"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            echo "Push attempt $i failed; retrying"; sleep 15
+          done
+          exit 1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload HTML charts as artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: global-breadth-charts-${{ github.run_number }}
+          path: global_*.html
+          retention-days: 30
