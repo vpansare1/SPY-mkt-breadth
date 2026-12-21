@@ -1,5 +1,4 @@
 Ticker,Exchange,Name,Yahoo
-3,Hong Kong Exchanges And Clearing Ltd,HONG KONG AND CHINA GAS LTD,0003.HK
 ASML,Euronext Amsterdam,ASML HOLDING,ASML.AS
 ROP,SIX Swiss Exchange,ROCHE PS PAR AG,ROP.SW
 NOVN,SIX Swiss Exchange,NOVARTIS AG,NOVN.SW
@@ -428,6 +427,7 @@ MZTF,Tel Aviv Stock Exchange,MIZRAHI TEFAHOT BANK LTD,MZTF.TA
 ORSTED,Omx Nordic Exchange Copenhagen A/S,ORSTED A/S,ORSTED.CO
 MAERSK B,Omx Nordic Exchange Copenhagen A/S,A P MOLLER MAERSK B,MAERSK-B.CO
 SMIN,London Stock Exchange,SMITHS GROUP PLC,SMIN.L
+3,Hong Kong Exchanges And Clearing Ltd,HONG KONG AND CHINA GAS LTD,0003.HK
 LISN,SIX Swiss Exchange,CHOCOLADEFABRIKEN LINDT & SPRUENGL,LISN.SW
 4911,Tokyo Stock Exchange,SHISEIDO,4911.T
 SKA B,Nasdaq Omx Nordic,SKANSKA B,SKA-B.ST
